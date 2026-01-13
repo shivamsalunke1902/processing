@@ -1,0 +1,1748 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dudhamrut | Enterprise Dairy Management</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+
+    <!-- Prop Types (Required dependency for some Recharts UMD builds) -->
+    <script src="https://unpkg.com/prop-types/prop-types.min.js"></script>
+
+    <!-- Recharts for Data Visualization (Fixed Version) -->
+    <script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- QR Code Generator -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <!-- HTML5-QRCode Library for Scanning -->
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(4px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+        }
+
+        .animate-pulse-slow {
+            animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: .7;
+            }
+        }
+
+        /* Print styles for QR */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+
+            #qr-print-area,
+            #qr-print-area * {
+                visibility: visible;
+            }
+
+            #qr-print-area {
+                position: absolute;
+                left: 0;
+                top: 0;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef } = React;
+        // Ensure Recharts is available before destructuring
+        const { LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Legend, Cell, PieChart, Pie } = window.Recharts || {};
+
+        // --- CONSOLE WARNING SUPPRESSION ---
+        const originalConsoleError = console.error;
+        console.error = (...args) => {
+            if (typeof args[0] === 'string' && args[0].includes('defaultProps')) {
+                return;
+            }
+            originalConsoleError(...args);
+        };
+
+        // --- Mock Data Generators & Utilities ---
+
+        const generateId = () => Math.random().toString(36).substr(2, 9).toUpperCase();
+
+        const formatTime = (date) => new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+        // Initial Data Seeding
+        const INITIAL_TANKS = [
+            { id: 'T-01', name: 'Raw Milk Silo A', capacity: 10000, volume: 8500, temp: 3.8, ph: 6.6, status: 'Active', lastCleaned: '2023-10-25' },
+            { id: 'T-02', name: 'Raw Milk Silo B', capacity: 10000, volume: 4200, temp: 4.1, ph: 6.5, status: 'Active', lastCleaned: '2023-10-26' },
+            { id: 'T-03', name: 'Processing Buffer', capacity: 5000, volume: 0, temp: 22.0, ph: 7.0, status: 'Empty', lastCleaned: '2023-10-27' },
+            { id: 'T-04', name: 'Quarantine Tank', capacity: 2000, volume: 1500, temp: 5.5, ph: 6.3, status: 'Critical', lastCleaned: '2023-10-24' },
+        ];
+
+        const INITIAL_STOCK = [
+            { id: 'STK-001', product: 'Fresh Milk (Toned)', batch: 'B-2023-884', units: 450, unitType: 'Packs', price: 28, mfg: new Date().toISOString().split('T')[0], exp: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], minStock: 500 },
+            { id: 'STK-002', product: 'Premium Curd', batch: 'B-2023-882', units: 1200, unitType: 'Cups', price: 15, mfg: '2023-10-27', exp: '2023-11-03', minStock: 200 },
+            { id: 'STK-003', product: 'Desi Ghee', batch: 'B-2023-883', units: 80, unitType: 'Jars', price: 650, mfg: '2023-10-26', exp: '2024-04-26', minStock: 50 },
+            { id: 'STK-004', product: 'Paneer', batch: 'B-2023-885', units: 15, unitType: 'Kg', price: 320, mfg: '2023-10-25', exp: '2023-10-30', minStock: 50 },
+        ];
+
+        const INITIAL_DISTRIBUTORS = [
+            { id: 'DST-01', name: 'Fresh Mart Supermarket', location: 'Pune Central', status: 'Active', creditScore: 98 },
+            { id: 'DST-02', name: 'Daily Needs Grocers', location: 'Kothrud', status: 'Active', creditScore: 92 },
+            { id: 'DST-03', name: 'Green Valley Retail', location: 'Viman Nagar', status: 'Pending', creditScore: 85 },
+        ];
+
+        const INITIAL_ORDERS = [
+            { id: 'ORD-1001', distributor: 'Fresh Mart Supermarket', product: 'Premium Curd', qty: 200, total: 3000, date: '2023-10-28', status: 'Dispatched' },
+            { id: 'ORD-1002', distributor: 'Daily Needs Grocers', product: 'Fresh Milk (Toned)', qty: 100, total: 2800, date: '2023-10-28', status: 'Pending' },
+        ];
+
+        // --- Components ---
+
+        // 1. Icons Component (Wrapper for Lucide)
+        const Icon = ({ name, size = 20, color = "currentColor", className = "" }) => {
+            const containerRef = useRef(null);
+
+            useEffect(() => {
+                if (!window.lucide || !containerRef.current) return;
+
+                const tempRoot = document.createElement('div');
+                const iconPlaceholder = document.createElement('i');
+                iconPlaceholder.setAttribute('data-lucide', name);
+                tempRoot.appendChild(iconPlaceholder);
+
+                window.lucide.createIcons({
+                    root: tempRoot,
+                    nameAttr: 'data-lucide',
+                });
+
+                const svg = tempRoot.querySelector('svg');
+                if (svg) {
+                    svg.setAttribute('width', size);
+                    svg.setAttribute('height', size);
+                    svg.setAttribute('stroke', color);
+                    if (className) {
+                        svg.setAttribute('class', (svg.getAttribute('class') || '') + ' ' + className);
+                    }
+                    containerRef.current.innerHTML = '';
+                    containerRef.current.appendChild(svg);
+                }
+            }, [name, size, color, className]);
+
+            return <span ref={containerRef} className="inline-flex items-center justify-center" style={{ minWidth: size, minHeight: size }} />;
+        };
+
+        // 2. Sidebar Navigation
+        const Sidebar = ({ activeTab, setActiveTab }) => {
+            const menuItems = [
+                { id: 'dashboard', label: 'Overview', icon: 'layout-dashboard' },
+                { id: 'sales', label: 'Sales & Distribution', icon: 'shopping-cart' },
+                { id: 'stock', label: 'Stock Management', icon: 'package' },
+                { id: 'storage', label: 'Storage & Cooling', icon: 'thermometer-snowflake' },
+                { id: 'quality', label: 'Quality Control', icon: 'flask-conical' },
+                { id: 'processing', label: 'Processing', icon: 'factory' },
+                { id: 'traceability', label: 'Traceability & QR', icon: 'scan-line' },
+                { id: 'reports', label: 'Reports', icon: 'file-text' },
+            ];
+
+            return (
+                <div className="w-64 bg-slate-900 text-white h-screen fixed left-0 top-0 flex flex-col shadow-xl z-50">
+                    <div className="p-6 border-b border-slate-700 flex items-center gap-3">
+                        <div className="w-8 h-8 bg-blue-500 rounded-lg flex items-center justify-center">
+                            <span className="font-bold text-white">D</span>
+                        </div>
+                        <div>
+                            <h1 className="text-xl font-bold tracking-tight">Dudhamrut</h1>
+                            <p className="text-xs text-slate-400">Enterprise Ecosystem</p>
+                        </div>
+                    </div>
+                    <nav className="flex-1 p-4 space-y-1">
+                        {menuItems.map(item => (
+                            <button
+                                key={item.id}
+                                onClick={() => setActiveTab(item.id)}
+                                className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all duration-200 ${activeTab === item.id
+                                        ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/50'
+                                        : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                                    }`}
+                            >
+                                <Icon name={item.icon} size={18} />
+                                <span className="font-medium text-sm">{item.label}</span>
+                            </button>
+                        ))}
+                    </nav>
+                    <div className="p-4 border-t border-slate-800">
+                        <div className="flex items-center gap-3 px-2">
+                            <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                            <span className="text-xs text-slate-400">System Online</span>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // 3. Header
+        const Header = ({ role, setRole }) => {
+            return (
+                <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-8 fixed top-0 left-64 right-0 z-40">
+                    <div className="flex items-center gap-4 text-slate-500">
+                        <span className="text-sm font-medium">{new Date().toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
+                    </div>
+                    <div className="flex items-center gap-6">
+                        <button className="relative p-2 text-slate-400 hover:text-slate-600 transition">
+                            <Icon name="bell" size={20} />
+                            <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full border border-white"></span>
+                        </button>
+                        <div className="h-8 w-[1px] bg-slate-200"></div>
+                        <div className="flex items-center gap-3">
+                            <div className="text-right hidden sm:block">
+                                <p className="text-sm font-semibold text-slate-700">Operator #402</p>
+                                <button
+                                    onClick={() => setRole(role === 'admin' ? 'operator' : 'admin')}
+                                    className="text-xs text-blue-600 font-medium hover:underline"
+                                >
+                                    Switch to {role === 'admin' ? 'Operator' : 'Admin'}
+                                </button>
+                            </div>
+                            <div className="w-9 h-9 bg-slate-100 rounded-full flex items-center justify-center border border-slate-200 text-slate-600 font-bold">
+                                OP
+                            </div>
+                        </div>
+                    </div>
+                </header>
+            );
+        };
+
+        // --- SALES & DISTRIBUTION ---
+        const SalesDistributionView = ({ stockData, setStockData, orders, setOrders, distributors }) => {
+            const [viewMode, setViewMode] = useState('orders'); // orders | history | analytics
+            const [newOrderForm, setNewOrderForm] = useState({ distributor: '', product: '', qty: 0 });
+
+            // Calculate Order Stats
+            const totalRevenue = orders.filter(o => o.status === 'Dispatched').reduce((sum, o) => sum + o.total, 0);
+            const totalPending = orders.filter(o => o.status === 'Pending').length;
+
+            // FIFO Dispatch Logic
+            const handleDispatch = (orderId) => {
+                const order = orders.find(o => o.id === orderId);
+                if (!order) return;
+
+                // Find batches for product, sorted by expiry date (FIFO)
+                const productBatches = [...stockData]
+                    .filter(item => item.product === order.product)
+                    .sort((a, b) => new Date(a.exp) - new Date(b.exp));
+
+                let remainingQty = order.qty;
+                const newStockData = [...stockData];
+
+                // Check if enough stock exists total
+                const totalStock = productBatches.reduce((sum, b) => sum + b.units, 0);
+                if (totalStock < remainingQty) {
+                    alert(`Insufficient stock! Available: ${totalStock}, Requested: ${remainingQty}`);
+                    return;
+                }
+
+                // Deduct from batches
+                for (let batch of productBatches) {
+                    if (remainingQty <= 0) break;
+
+                    const batchIndex = newStockData.findIndex(b => b.id === batch.id);
+                    if (batchIndex === -1) continue;
+
+                    if (newStockData[batchIndex].units >= remainingQty) {
+                        newStockData[batchIndex].units -= remainingQty;
+                        remainingQty = 0;
+                    } else {
+                        remainingQty -= newStockData[batchIndex].units;
+                        newStockData[batchIndex].units = 0;
+                    }
+                }
+
+                // Update States
+                setStockData(newStockData);
+                setOrders(orders.map(o => o.id === orderId ? { ...o, status: 'Dispatched' } : o));
+            };
+
+            const handleAccept = (orderId) => {
+                setOrders(orders.map(o => o.id === orderId ? { ...o, status: 'Processing' } : o));
+            };
+
+            const submitOrderRequest = (e) => {
+                e.preventDefault();
+                const productInfo = stockData.find(s => s.product === newOrderForm.product);
+                if (!productInfo) return;
+
+                const newOrder = {
+                    id: `ORD-${Math.floor(Math.random() * 10000)}`,
+                    distributor: newOrderForm.distributor,
+                    product: newOrderForm.product,
+                    qty: parseInt(newOrderForm.qty),
+                    total: parseInt(newOrderForm.qty) * productInfo.price,
+                    date: new Date().toISOString().split('T')[0],
+                    status: 'Pending'
+                };
+                setOrders([newOrder, ...orders]);
+                setNewOrderForm({ distributor: '', product: '', qty: 0 });
+                alert("Order Request Sent Successfully!");
+            };
+
+            // Analytics Data Preparation
+            const salesTrendData = [
+                { name: 'Mon', sales: 12000 }, { name: 'Tue', sales: 15000 },
+                { name: 'Wed', sales: 11000 }, { name: 'Thu', sales: 18000 },
+                { name: 'Fri', sales: 22000 }, { name: 'Sat', sales: 25000 },
+                { name: 'Sun', sales: 21000 },
+            ];
+
+            return (
+                <div className="space-y-6">
+                    {/* Module Header */}
+                    <div className="flex justify-between items-end">
+                        <div>
+                            <h2 className="text-2xl font-bold text-slate-800">Sales & Distribution</h2>
+                            <p className="text-slate-500">Order management, FIFO dispatching, and distributor networks.</p>
+                        </div>
+                        <div className="bg-white border border-slate-200 rounded-lg p-1 flex gap-2">
+                            {['orders', 'history', 'analytics'].map(mode => (
+                                <button
+                                    key={mode}
+                                    onClick={() => setViewMode(mode)}
+                                    className={`px-4 py-2 rounded-md text-sm font-medium capitalize transition-all ${viewMode === mode ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
+                                        }`}
+                                >
+                                    {mode}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* VIEW: ORDERS (Active & Requests) */}
+                    {viewMode === 'orders' && (
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                            {/* Request Form (Simulator) */}
+                            <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm h-fit">
+                                <h3 className="font-bold text-slate-800 mb-4 flex items-center gap-2">
+                                    <Icon name="plus-circle" size={18} /> New Distributor Order
+                                </h3>
+                                <form onSubmit={submitOrderRequest} className="space-y-4">
+                                    <div>
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Distributor</label>
+                                        <select
+                                            required
+                                            value={newOrderForm.distributor}
+                                            onChange={e => setNewOrderForm({ ...newOrderForm, distributor: e.target.value })}
+                                            className="w-full p-2.5 border border-slate-300 rounded-lg"
+                                        >
+                                            <option value="">Select Distributor</option>
+                                            {distributors.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Product</label>
+                                        <select
+                                            required
+                                            value={newOrderForm.product}
+                                            onChange={e => setNewOrderForm({ ...newOrderForm, product: e.target.value })}
+                                            className="w-full p-2.5 border border-slate-300 rounded-lg"
+                                        >
+                                            <option value="">Select Product</option>
+                                            {[...new Set(stockData.map(s => s.product))].map(p => <option key={p} value={p}>{p}</option>)}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Quantity</label>
+                                        <input
+                                            type="number" required min="1"
+                                            value={newOrderForm.qty}
+                                            onChange={e => setNewOrderForm({ ...newOrderForm, qty: e.target.value })}
+                                            className="w-full p-2.5 border border-slate-300 rounded-lg"
+                                        />
+                                    </div>
+                                    <button type="submit" className="w-full py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium">
+                                        Send Request
+                                    </button>
+                                </form>
+                            </div>
+
+                            {/* Active Orders List */}
+                            <div className="lg:col-span-2 space-y-4">
+                                <h3 className="font-bold text-slate-800">Active Orders ({orders.filter(o => o.status !== 'Dispatched').length})</h3>
+                                {orders.filter(o => o.status !== 'Dispatched').length === 0 ? (
+                                    <div className="text-center p-8 bg-slate-50 rounded-xl border border-dashed border-slate-300 text-slate-500">
+                                        No active orders pending.
+                                    </div>
+                                ) : (
+                                    orders.filter(o => o.status !== 'Dispatched').map(order => (
+                                        <div key={order.id} className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row justify-between items-center gap-4">
+                                            <div className="flex items-center gap-4">
+                                                <div className={`p-3 rounded-full ${order.status === 'Pending' ? 'bg-orange-100 text-orange-600' : 'bg-blue-100 text-blue-600'}`}>
+                                                    <Icon name={order.status === 'Pending' ? 'clock' : 'loader'} size={24} />
+                                                </div>
+                                                <div>
+                                                    <h4 className="font-bold text-slate-800">{order.distributor}</h4>
+                                                    <p className="text-sm text-slate-600">{order.product} • <span className="font-semibold">{order.qty} Units</span></p>
+                                                    <p className="text-xs text-slate-400 mt-1">ID: {order.id} • Value: ₹{order.total}</p>
+                                                </div>
+                                            </div>
+                                            <div className="flex gap-3">
+                                                {order.status === 'Pending' && (
+                                                    <button onClick={() => handleAccept(order.id)} className="px-4 py-2 border border-blue-600 text-blue-600 rounded-lg hover:bg-blue-50 text-sm font-medium">
+                                                        Accept
+                                                    </button>
+                                                )}
+                                                {order.status === 'Processing' && (
+                                                    <button onClick={() => handleDispatch(order.id)} className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm font-medium flex items-center gap-2">
+                                                        <Icon name="truck" size={16} /> Dispatch (FIFO)
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* VIEW: HISTORY */}
+                    {viewMode === 'history' && (
+                        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                            <div className="p-6 border-b border-slate-200">
+                                <h3 className="font-bold text-slate-800">Order History & Logs</h3>
+                            </div>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-sm text-slate-600">
+                                    <thead className="bg-slate-50 text-slate-900 font-semibold border-b border-slate-200">
+                                        <tr>
+                                            <th className="px-6 py-4">Order ID</th>
+                                            <th className="px-6 py-4">Distributor</th>
+                                            <th className="px-6 py-4">Product</th>
+                                            <th className="px-6 py-4">Quantity</th>
+                                            <th className="px-6 py-4">Total Value</th>
+                                            <th className="px-6 py-4">Date</th>
+                                            <th className="px-6 py-4">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {orders.map(order => (
+                                            <tr key={order.id} className="hover:bg-slate-50">
+                                                <td className="px-6 py-4 font-mono">{order.id}</td>
+                                                <td className="px-6 py-4 font-medium text-slate-900">{order.distributor}</td>
+                                                <td className="px-6 py-4">{order.product}</td>
+                                                <td className="px-6 py-4">{order.qty}</td>
+                                                <td className="px-6 py-4">₹{order.total}</td>
+                                                <td className="px-6 py-4">{order.date}</td>
+                                                <td className="px-6 py-4">
+                                                    <span className={`px-2 py-1 rounded-full text-xs font-bold ${order.status === 'Dispatched' ? 'bg-green-100 text-green-700' :
+                                                            order.status === 'Pending' ? 'bg-yellow-100 text-yellow-700' :
+                                                                'bg-blue-100 text-blue-700'
+                                                        }`}>
+                                                        {order.status}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* VIEW: ANALYTICS */}
+                    {viewMode === 'analytics' && (
+                        <div className="space-y-6">
+                            {/* KPI Cards */}
+                            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                                <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                                    <p className="text-sm text-slate-500">Total Sales Revenue</p>
+                                    <h3 className="text-2xl font-bold text-green-600 mt-2">₹{totalRevenue.toLocaleString()}</h3>
+                                </div>
+                                <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                                    <p className="text-sm text-slate-500">Est. Profit (20%)</p>
+                                    <h3 className="text-2xl font-bold text-blue-600 mt-2">₹{(totalRevenue * 0.2).toLocaleString()}</h3>
+                                </div>
+                                <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                                    <p className="text-sm text-slate-500">Orders Dispatched</p>
+                                    <h3 className="text-2xl font-bold text-slate-800 mt-2">{orders.filter(o => o.status === 'Dispatched').length}</h3>
+                                </div>
+                                <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                                    <p className="text-sm text-slate-500">Active Distributors</p>
+                                    <h3 className="text-2xl font-bold text-purple-600 mt-2">{distributors.length}</h3>
+                                </div>
+                            </div>
+
+                            {/* Chart */}
+                            <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                                <h3 className="font-bold text-slate-800 mb-6">Sales Trends (This Week)</h3>
+                                <div className="h-72">
+                                    <ResponsiveContainer width="100%" height="100%">
+                                        <BarChart data={salesTrendData}>
+                                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                                            <XAxis dataKey="name" axisLine={false} tickLine={false} />
+                                            <YAxis axisLine={false} tickLine={false} />
+                                            <Tooltip contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }} />
+                                            <Bar dataKey="sales" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={40} />
+                                        </BarChart>
+                                    </ResponsiveContainer>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // --- NEW MODULE: Stock Management ---
+        const StockManagementView = ({ stockData }) => {
+
+            const getStatus = (item) => {
+                const daysToExpiry = (new Date(item.exp) - new Date()) / (1000 * 60 * 60 * 24);
+                if (daysToExpiry < 3) return { label: 'Expiring Soon', color: 'red', icon: 'clock' };
+                if (item.units < item.minStock * 0.3) return { label: 'Critical Low', color: 'red', icon: 'alert-circle' };
+                if (item.units < item.minStock) return { label: 'Low Stock', color: 'yellow', icon: 'alert-triangle' };
+                return { label: 'Healthy', color: 'green', icon: 'check-circle' };
+            };
+
+            return (
+                <div className="space-y-6">
+                    <div className="flex justify-between items-end">
+                        <div>
+                            <h2 className="text-2xl font-bold text-slate-800">Stock Management</h2>
+                            <p className="text-slate-500">Real-time inventory levels, expiration tracking, and price monitoring.</p>
+                        </div>
+                        <div className="flex gap-3">
+                            <button className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 flex items-center gap-2">
+                                <Icon name="download" size={16} /> Export
+                            </button>
+                            <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center gap-2">
+                                <Icon name="plus" size={16} /> Add Stock
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                            <div className="flex justify-between items-start">
+                                <div>
+                                    <p className="text-sm text-slate-500">Total Valuation</p>
+                                    <h3 className="text-2xl font-bold text-slate-800 mt-1">₹84,200</h3>
+                                </div>
+                                <div className="p-2 bg-blue-50 text-blue-600 rounded-lg"><Icon name="indian-rupee" size={20} /></div>
+                            </div>
+                        </div>
+                        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                            <div className="flex justify-between items-start">
+                                <div>
+                                    <p className="text-sm text-slate-500">Low Stock Alerts</p>
+                                    <h3 className="text-2xl font-bold text-red-600 mt-1">2 Items</h3>
+                                </div>
+                                <div className="p-2 bg-red-50 text-red-600 rounded-lg"><Icon name="trending-down" size={20} /></div>
+                            </div>
+                        </div>
+                        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                            <div className="flex justify-between items-start">
+                                <div>
+                                    <p className="text-sm text-slate-500">Expiring (7 Days)</p>
+                                    <h3 className="text-2xl font-bold text-yellow-600 mt-1">1 Batch</h3>
+                                </div>
+                                <div className="p-2 bg-yellow-50 text-yellow-600 rounded-lg"><Icon name="clock" size={20} /></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-sm text-slate-600">
+                                <thead className="bg-slate-50 text-slate-900 font-semibold border-b border-slate-200">
+                                    <tr>
+                                        <th className="px-6 py-4">Product Details</th>
+                                        <th className="px-6 py-4">Batch Info</th>
+                                        <th className="px-6 py-4">Stock Level</th>
+                                        <th className="px-6 py-4">Dates</th>
+                                        <th className="px-6 py-4">Price/Unit</th>
+                                        <th className="px-6 py-4">Status</th>
+                                        <th className="px-6 py-4 text-right">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {stockData.map(item => {
+                                        const status = getStatus(item);
+                                        const progress = Math.min(100, (item.units / (item.minStock * 2)) * 100);
+                                        return (
+                                            <tr key={item.id} className="hover:bg-slate-50">
+                                                <td className="px-6 py-4">
+                                                    <p className="font-semibold text-slate-800">{item.product}</p>
+                                                    <p className="text-xs text-slate-400 font-mono">{item.id}</p>
+                                                </td>
+                                                <td className="px-6 py-4 font-mono text-xs">{item.batch}</td>
+                                                <td className="px-6 py-4">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="font-bold text-slate-800">{item.units}</span>
+                                                        <span className="text-xs text-slate-500">{item.unitType}</span>
+                                                    </div>
+                                                    <div className="w-24 h-1.5 bg-slate-100 rounded-full mt-1.5 overflow-hidden">
+                                                        <div
+                                                            className={`h-full rounded-full ${status.color === 'red' ? 'bg-red-500' :
+                                                                    status.color === 'yellow' ? 'bg-yellow-500' : 'bg-green-500'
+                                                                }`}
+                                                            style={{ width: `${progress}%` }}
+                                                        ></div>
+                                                    </div>
+                                                </td>
+                                                <td className="px-6 py-4 text-xs space-y-1">
+                                                    <div className="flex justify-between gap-2">
+                                                        <span className="text-slate-400">Mfg:</span>
+                                                        <span>{item.mfg}</span>
+                                                    </div>
+                                                    <div className="flex justify-between gap-2">
+                                                        <span className="text-slate-400">Exp:</span>
+                                                        <span className={status.label === 'Expiring Soon' ? 'text-red-600 font-bold' : ''}>{item.exp}</span>
+                                                    </div>
+                                                </td>
+                                                <td className="px-6 py-4 font-medium">₹{item.price}</td>
+                                                <td className="px-6 py-4">
+                                                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${status.color === 'red' ? 'bg-red-50 text-red-700 border-red-100' :
+                                                            status.color === 'yellow' ? 'bg-yellow-50 text-yellow-700 border-yellow-100' :
+                                                                'bg-green-50 text-green-700 border-green-100'
+                                                        }`}>
+                                                        <Icon name={status.icon} size={12} />
+                                                        {status.label}
+                                                    </span>
+                                                </td>
+                                                <td className="px-6 py-4 text-right">
+                                                    <button className="text-slate-400 hover:text-blue-600 transition">
+                                                        <Icon name="more-vertical" size={16} />
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- Module 3.1: Live Monitor & Storage ---
+        // ... (Existing TankCard and StorageView components unchanged) ...
+        const TankCard = ({ tank }) => {
+            const percentage = (tank.volume / tank.capacity) * 100;
+            const isCritical = tank.temp > 6 || tank.ph < 6.4;
+            const isWarning = tank.temp > 4.5;
+
+            return (
+                <div className={`bg-white rounded-xl border p-5 transition-all duration-300 hover:shadow-lg ${isCritical ? 'border-red-200 shadow-red-50' : 'border-slate-200'}`}>
+                    <div className="flex justify-between items-start mb-4">
+                        <div>
+                            <h3 className="font-semibold text-slate-800">{tank.name}</h3>
+                            <p className="text-xs text-slate-500 font-mono">{tank.id}</p>
+                        </div>
+                        <span className={`px-2 py-1 rounded-full text-xs font-semibold ${isCritical ? 'bg-red-100 text-red-700' :
+                                isWarning ? 'bg-yellow-100 text-yellow-700' :
+                                    'bg-green-100 text-green-700'
+                            }`}>
+                            {tank.status}
+                        </span>
+                    </div>
+
+                    <div className="flex items-end gap-1 mb-2">
+                        <span className="text-2xl font-bold text-slate-900">{tank.volume.toLocaleString()}</span>
+                        <span className="text-sm text-slate-500 mb-1">Liters</span>
+                    </div>
+
+                    {/* Tank Graphic */}
+                    <div className="h-24 w-full bg-slate-100 rounded-lg relative overflow-hidden mb-4 border border-slate-200">
+                        <div
+                            className={`absolute bottom-0 left-0 right-0 transition-all duration-1000 ease-in-out ${isCritical ? 'bg-red-400' : 'bg-blue-400'
+                                }`}
+                            style={{ height: `${percentage}%`, opacity: 0.8 }}
+                        >
+                            <div className="w-full h-full animate-pulse-slow bg-white opacity-20"></div>
+                        </div>
+                        {/* Measurement Lines */}
+                        <div className="absolute top-1/4 w-full border-t border-slate-300 border-dashed opacity-50"></div>
+                        <div className="absolute top-2/4 w-full border-t border-slate-300 border-dashed opacity-50"></div>
+                        <div className="absolute top-3/4 w-full border-t border-slate-300 border-dashed opacity-50"></div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                        <div className="bg-slate-50 p-2 rounded-lg">
+                            <div className="flex items-center gap-2 mb-1">
+                                <Icon name="thermometer" size={14} className="text-slate-400" />
+                                <span className="text-xs text-slate-500">Temp</span>
+                            </div>
+                            <span className={`font-mono font-bold ${isCritical ? 'text-red-600' : 'text-slate-700'}`}>
+                                {tank.temp.toFixed(1)}°C
+                            </span>
+                        </div>
+                        <div className="bg-slate-50 p-2 rounded-lg">
+                            <div className="flex items-center gap-2 mb-1">
+                                <Icon name="activity" size={14} className="text-slate-400" />
+                                <span className="text-xs text-slate-500">pH Level</span>
+                            </div>
+                            <span className={`font-mono font-bold ${tank.ph < 6.4 ? 'text-red-600' : 'text-slate-700'}`}>
+                                {tank.ph.toFixed(2)}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const StorageView = ({ tanks }) => {
+            const energyData = [
+                { time: '06:00', kwh: 120 }, { time: '08:00', kwh: 180 },
+                { time: '10:00', kwh: 250 }, { time: '12:00', kwh: 210 },
+                { time: '14:00', kwh: 190 }, { time: '16:00', kwh: 160 },
+            ];
+
+            return (
+                <div className="space-y-6">
+                    <div className="flex justify-between items-end">
+                        <div>
+                            <h2 className="text-2xl font-bold text-slate-800">Storage & Live Monitoring</h2>
+                            <p className="text-slate-500">Real-time sensor data from raw milk silos.</p>
+                        </div>
+                        <button className="bg-white border border-slate-300 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-50 flex items-center gap-2">
+                            <Icon name="refresh-cw" size={16} /> Refresh Sensors
+                        </button>
+                    </div>
+
+                    {/* Adjusted Grid for Responsiveness */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
+                        {tanks.map(tank => (
+                            <TankCard key={tank.id} tank={tank} />
+                        ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                        <div className="xl:col-span-2 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                            <h3 className="font-semibold text-slate-800 mb-4 flex items-center gap-2">
+                                <Icon name="zap" size={18} className="text-yellow-500" />
+                                Cooling Energy Consumption
+                            </h3>
+                            <div className="h-64">
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <AreaChart data={energyData}>
+                                        <defs>
+                                            <linearGradient id="colorKwh" x1="0" y1="0" x2="0" y2="1">
+                                                <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.1} />
+                                                <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                                            </linearGradient>
+                                        </defs>
+                                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                                        <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} />
+                                        <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} />
+                                        <Tooltip contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }} />
+                                        <Area type="monotone" dataKey="kwh" stroke="#3b82f6" strokeWidth={2} fillOpacity={1} fill="url(#colorKwh)" />
+                                    </AreaChart>
+                                </ResponsiveContainer>
+                            </div>
+                        </div>
+
+                        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                            <h3 className="font-semibold text-slate-800 mb-4">Cooling Controls</h3>
+                            <div className="space-y-4">
+                                <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                                    <div>
+                                        <p className="text-sm font-medium text-slate-700">Main Chiller A</p>
+                                        <p className="text-xs text-green-600">Running Efficiently</p>
+                                    </div>
+                                    <div className="w-12 h-6 bg-blue-600 rounded-full relative cursor-pointer">
+                                        <div className="absolute right-1 top-1 w-4 h-4 bg-white rounded-full"></div>
+                                    </div>
+                                </div>
+                                <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                                    <div>
+                                        <p className="text-sm font-medium text-slate-700">Backup Chiller B</p>
+                                        <p className="text-xs text-slate-400">Standby Mode</p>
+                                    </div>
+                                    <div className="w-12 h-6 bg-slate-300 rounded-full relative cursor-pointer">
+                                        <div className="absolute left-1 top-1 w-4 h-4 bg-white rounded-full"></div>
+                                    </div>
+                                </div>
+                                <div className="p-4 bg-blue-50 rounded-lg border border-blue-100 mt-4">
+                                    <div className="flex items-center gap-2 mb-2">
+                                        <Icon name="trending-down" size={16} className="text-blue-600" />
+                                        <p className="text-sm font-bold text-blue-800">Optimization Tip</p>
+                                    </div>
+                                    <p className="text-xs text-blue-700">Run Chiller A at 80% capacity during night hours to save approx. ₹2,400 daily.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- Module 3.2: Quality Control ---
+        const QualityControl = ({ tanks, onBatchUpdate }) => {
+            const [selectedTank, setSelectedTank] = useState(tanks[0].id);
+            const [testData, setTestData] = useState({ clr: 28, fat: 4.5, snf: 8.5, antibiotic: false });
+            const [verdict, setVerdict] = useState(null);
+
+            const calculateVerdict = () => {
+                // Dummy logic for enterprise rules
+                if (testData.antibiotic) return { status: 'REJECTED', reason: 'Antibiotics Detected (Critical)' };
+                if (testData.fat < 3.2) return { status: 'WARNING', reason: 'Low Fat Content' };
+                if (testData.clr < 26) return { status: 'REJECTED', reason: 'Low Density/Water Added' };
+                return { status: 'ACCEPTED', reason: 'Quality Standards Met' };
+            };
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                const result = calculateVerdict();
+                setVerdict(result);
+                // In a real app, this would save to DB
+            };
+
+            return (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div className="lg:col-span-2 space-y-6">
+                        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                            <h2 className="text-xl font-bold text-slate-800 mb-6">Lab Test Entry</h2>
+                            <form onSubmit={handleSubmit} className="space-y-6">
+                                <div className="grid grid-cols-2 gap-6">
+                                    <div>
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Source Tank</label>
+                                        <select
+                                            value={selectedTank}
+                                            onChange={(e) => setSelectedTank(e.target.value)}
+                                            className="w-full p-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                        >
+                                            {tanks.map(t => <option key={t.id} value={t.id}>{t.name} ({t.id})</option>)}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Batch ID</label>
+                                        <input type="text" value={`B-${new Date().getFullYear()}-${Math.floor(Math.random() * 1000)}`} disabled className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-500" />
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-3 gap-4">
+                                    <div>
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Fat %</label>
+                                        <input
+                                            type="number" step="0.1"
+                                            value={testData.fat}
+                                            onChange={e => setTestData({ ...testData, fat: parseFloat(e.target.value) })}
+                                            className="w-full p-2.5 border border-slate-300 rounded-lg"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">SNF %</label>
+                                        <input
+                                            type="number" step="0.1"
+                                            value={testData.snf}
+                                            onChange={e => setTestData({ ...testData, snf: parseFloat(e.target.value) })}
+                                            className="w-full p-2.5 border border-slate-300 rounded-lg"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">CLR Reading</label>
+                                        <input
+                                            type="number"
+                                            value={testData.clr}
+                                            onChange={e => setTestData({ ...testData, clr: parseFloat(e.target.value) })}
+                                            className="w-full p-2.5 border border-slate-300 rounded-lg"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="flex items-center gap-4 p-4 border border-slate-200 rounded-lg">
+                                    <label className="flex items-center gap-2 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={testData.antibiotic}
+                                            onChange={e => setTestData({ ...testData, antibiotic: e.target.checked })}
+                                            className="w-4 h-4 text-red-600 rounded focus:ring-red-500"
+                                        />
+                                        <span className="text-sm font-medium text-slate-700">Antibiotic Residue Detected</span>
+                                    </label>
+                                </div>
+
+                                <div className="flex justify-end gap-3">
+                                    <button type="button" className="px-4 py-2 text-slate-600 hover:bg-slate-50 rounded-lg">Reset</button>
+                                    <button type="submit" className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 shadow-sm font-medium">Run Compliance Check</button>
+                                </div>
+                            </form>
+                        </div>
+
+                        {verdict && (
+                            <div className={`p-6 rounded-xl border-l-4 shadow-sm animate-pulse-slow ${verdict.status === 'ACCEPTED' ? 'bg-green-50 border-green-500' :
+                                    verdict.status === 'WARNING' ? 'bg-yellow-50 border-yellow-500' : 'bg-red-50 border-red-500'
+                                }`}>
+                                <div className="flex items-start gap-4">
+                                    <div className={`p-2 rounded-full ${verdict.status === 'ACCEPTED' ? 'bg-green-100 text-green-600' :
+                                            verdict.status === 'WARNING' ? 'bg-yellow-100 text-yellow-600' : 'bg-red-100 text-red-600'
+                                        }`}>
+                                        <Icon name={verdict.status === 'ACCEPTED' ? 'check-circle' : 'alert-triangle'} size={24} />
+                                    </div>
+                                    <div>
+                                        <h3 className={`text-lg font-bold ${verdict.status === 'ACCEPTED' ? 'text-green-800' :
+                                                verdict.status === 'WARNING' ? 'text-yellow-800' : 'text-red-800'
+                                            }`}>
+                                            Batch {verdict.status}
+                                        </h3>
+                                        <p className="text-slate-600 mt-1">{verdict.reason}</p>
+                                        <p className="text-xs text-slate-400 mt-2">Verified by Algorithm v2.4 • {new Date().toLocaleTimeString()}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="space-y-6">
+                        {/* Risk Meter */}
+                        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                            <h3 className="font-semibold text-slate-800 mb-4">Spoilage Risk Prediction</h3>
+                            <div className="relative pt-4 pb-8 flex justify-center">
+                                <PieChart width={200} height={100}>
+                                    <Pie
+                                        data={[{ value: 20 }, { value: 80 }]}
+                                        cx={100}
+                                        cy={100}
+                                        startAngle={180}
+                                        endAngle={0}
+                                        innerRadius={60}
+                                        outerRadius={80}
+                                        paddingAngle={5}
+                                        dataKey="value"
+                                    >
+                                        <Cell fill="#10b981" />
+                                        <Cell fill="#e2e8f0" />
+                                    </Pie>
+                                </PieChart>
+                                <div className="absolute top-[60%] left-1/2 transform -translate-x-1/2 text-center">
+                                    <span className="text-2xl font-bold text-slate-800">Low</span>
+                                    <p className="text-xs text-slate-500">Risk Level</p>
+                                </div>
+                            </div>
+                            <div className="space-y-3">
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-slate-600">Microbial Growth Est.</span>
+                                    <span className="font-mono text-slate-800">12,000 CFU/ml</span>
+                                </div>
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-slate-600">Storage Time</span>
+                                    <span className="font-mono text-slate-800">4h 12m</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- Module 4: Processing & QR ---
+        const ProcessingView = () => {
+            const [mode, setMode] = useState('new'); // 'new' | 'inventory'
+            const [step, setStep] = useState(1);
+            const [product, setProduct] = useState('');
+            const [batchId, setBatchId] = useState('');
+            const [selectedProduct, setSelectedProduct] = useState(null); // For detail view
+
+            // Mock Inventory Data
+            const MOCK_INVENTORY = [
+                { id: 'PRD-8821', name: 'Premium Curd', batch: 'B-2023-882', mfg: '2023-10-27', exp: '2023-11-03', grade: 'A', status: 'Ready', quality: 98, source: 'Tank T-02', type: 'Fermented' },
+                { id: 'PRD-8822', name: 'Desi Ghee', batch: 'B-2023-883', mfg: '2023-10-26', exp: '2024-04-26', grade: 'A+', status: 'Ready', quality: 99, source: 'Tank T-01', type: 'Fat' },
+                { id: 'PRD-8823', name: 'Fresh Milk', batch: 'B-2023-884', mfg: '2023-10-27', exp: '2023-10-29', grade: 'A', status: 'Dispatched', quality: 96, source: 'Tank T-03', type: 'Liquid' },
+                { id: 'PRD-8824', name: 'Paneer', batch: 'B-2023-885', mfg: '2023-10-25', exp: '2023-10-30', grade: 'B', status: 'QC Pending', quality: 88, source: 'Tank T-04', type: 'Solids' },
+            ];
+
+            const products = [
+                { id: 'p1', name: 'Fresh Milk (Toned)', yield: 0.98, type: 'Liquid' },
+                { id: 'p2', name: 'Premium Curd', yield: 1.1, type: 'Fermented' }, // Vol increase due to culture
+                { id: 'p3', name: 'Desi Ghee', yield: 0.04, type: 'Fat' },
+                { id: 'p4', name: 'Paneer', yield: 0.14, type: 'Solids' },
+            ];
+
+            const generateQR = () => {
+                const newBatchId = `PRD-${Math.floor(Math.random() * 100000)}`;
+                setBatchId(newBatchId);
+                setStep(3);
+            };
+
+            // Effect for New Batch Wizard
+            useEffect(() => {
+                if (mode === 'new' && step === 3 && batchId) {
+                    const qrContainer = document.getElementById("qr-code-container");
+                    if (qrContainer) {
+                        qrContainer.innerHTML = "";
+                        const qrData = JSON.stringify({
+                            id: batchId,
+                            product: product,
+                            mfg: new Date().toISOString(),
+                            exp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+                            source: "Dudhamrut Plant A"
+                        });
+                        new QRCode(qrContainer, {
+                            text: qrData,
+                            width: 128,
+                            height: 128,
+                            colorDark: "#0f172a",
+                            colorLight: "#ffffff",
+                        });
+                    }
+                }
+            }, [step, batchId, mode]);
+
+            // Effect for Product Detail View
+            useEffect(() => {
+                if (mode === 'inventory' && selectedProduct) {
+                    // Small delay to ensure DOM is ready
+                    setTimeout(() => {
+                        const qrContainer = document.getElementById("detail-qr-container");
+                        if (qrContainer) {
+                            qrContainer.innerHTML = "";
+                            const qrData = JSON.stringify({
+                                id: selectedProduct.id,
+                                batch: selectedProduct.batch,
+                                name: selectedProduct.name,
+                                mfg: selectedProduct.mfg,
+                                source: selectedProduct.source,
+                                quality: selectedProduct.quality
+                            });
+                            new QRCode(qrContainer, {
+                                text: qrData,
+                                width: 160,
+                                height: 160,
+                                colorDark: "#0f172a",
+                                colorLight: "#ffffff",
+                            });
+                        }
+                    }, 100);
+                }
+            }, [mode, selectedProduct]);
+
+            const downloadQR = () => {
+                const container = document.getElementById('detail-qr-container');
+                if (container) {
+                    const img = container.querySelector('img');
+                    if (img) {
+                        const link = document.createElement('a');
+                        link.href = img.src;
+                        link.download = `QR-${selectedProduct.id}.png`;
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
+                    }
+                }
+            };
+
+            return (
+                <div className="space-y-6">
+                    {/* Top Mode Switcher */}
+                    <div className="flex gap-4 p-1 bg-white rounded-xl border border-slate-200 shadow-sm w-fit">
+                        <button
+                            onClick={() => { setMode('new'); setSelectedProduct(null); }}
+                            className={`px-6 py-2 rounded-lg text-sm font-medium transition-all ${mode === 'new' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-600 hover:bg-slate-50'
+                                }`}
+                        >
+                            Process New Batch
+                        </button>
+                        <button
+                            onClick={() => setMode('inventory')}
+                            className={`px-6 py-2 rounded-lg text-sm font-medium transition-all ${mode === 'inventory' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-600 hover:bg-slate-50'
+                                }`}
+                        >
+                            Product Inventory
+                        </button>
+                    </div>
+
+                    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden min-h-[500px]">
+
+                        {/* MODE: NEW BATCH WIZARD */}
+                        {mode === 'new' && (
+                            <>
+                                <div className="bg-slate-50 border-b border-slate-200 p-4">
+                                    <div className="flex items-center gap-4">
+                                        {[1, 2, 3].map(i => (
+                                            <div key={i} className="flex items-center gap-2">
+                                                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${step >= i ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500'
+                                                    }`}>
+                                                    {i}
+                                                </div>
+                                                <span className={`text-sm ${step >= i ? 'text-slate-800 font-medium' : 'text-slate-400'}`}>
+                                                    {i === 1 ? 'Input Selection' : i === 2 ? 'Processing' : 'Packaging & QR'}
+                                                </span>
+                                                {i < 3 && <div className="w-8 h-[1px] bg-slate-300 mx-2"></div>}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                <div className="p-8">
+                                    {step === 1 && (
+                                        <div className="max-w-xl mx-auto space-y-6">
+                                            <h3 className="text-lg font-bold text-slate-800">Select Input Batch</h3>
+                                            <div className="space-y-3">
+                                                {[1, 2].map(i => (
+                                                    <div key={i} className="p-4 border border-slate-200 rounded-lg hover:border-blue-500 cursor-pointer transition flex justify-between items-center bg-white hover:bg-blue-50"
+                                                        onClick={() => setStep(2)}
+                                                    >
+                                                        <div className="flex items-center gap-4">
+                                                            <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">
+                                                                <Icon name="package" size={24} />
+                                                            </div>
+                                                            <div>
+                                                                <p className="font-semibold text-slate-800">Batch #892{i}</p>
+                                                                <p className="text-sm text-slate-500">Raw Milk • 2,500 L • Accepted</p>
+                                                            </div>
+                                                        </div>
+                                                        <Icon name="chevron-right" className="text-slate-400" />
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {step === 2 && (
+                                        <div className="max-w-2xl mx-auto space-y-8">
+                                            <h3 className="text-lg font-bold text-slate-800">Product Configuration</h3>
+                                            <div className="grid grid-cols-2 gap-4">
+                                                {products.map(p => (
+                                                    <div
+                                                        key={p.id}
+                                                        onClick={() => setProduct(p.name)}
+                                                        className={`p-4 border rounded-xl cursor-pointer transition ${product === p.name ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-200' : 'border-slate-200 hover:border-blue-300'
+                                                            }`}
+                                                    >
+                                                        <div className="flex justify-between items-start mb-2">
+                                                            <span className="font-semibold text-slate-800">{p.name}</span>
+                                                            <span className="text-xs bg-white border border-slate-200 px-2 py-1 rounded">{p.type}</span>
+                                                        </div>
+                                                        <p className="text-sm text-slate-500">Exp. Yield: {p.yield * 100}%</p>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                            <div className="flex justify-end gap-3 pt-4">
+                                                <button onClick={() => setStep(1)} className="px-4 py-2 text-slate-600 hover:bg-slate-50 rounded-lg">Back</button>
+                                                <button
+                                                    disabled={!product}
+                                                    onClick={generateQR}
+                                                    className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 shadow-sm font-medium disabled:opacity-50"
+                                                >
+                                                    Start Processing
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {step === 3 && (
+                                        <div className="max-w-xl mx-auto text-center space-y-6">
+                                            <div className="w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto">
+                                                <Icon name="check" size={32} />
+                                            </div>
+                                            <div>
+                                                <h3 className="text-2xl font-bold text-slate-800">Processing Initiated</h3>
+                                                <p className="text-slate-500 mt-2">Batch {batchId} created for {product}</p>
+                                            </div>
+
+                                            <div className="bg-white p-6 border border-slate-200 rounded-xl shadow-sm inline-block mx-auto">
+                                                <div id="qr-code-container" className="flex justify-center mb-4"></div>
+                                                <p className="text-xs font-mono text-slate-400 break-all max-w-xs">{batchId}</p>
+                                                <button className="mt-4 w-full py-2 bg-slate-900 text-white text-sm rounded-lg hover:bg-slate-800 flex items-center justify-center gap-2">
+                                                    <Icon name="printer" size={16} /> Print Label
+                                                </button>
+                                            </div>
+
+                                            <div>
+                                                <button onClick={() => { setStep(1); setProduct(''); }} className="text-blue-600 hover:underline text-sm">Process Another Batch</button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </>
+                        )}
+
+                        {/* MODE: PRODUCT INVENTORY LIST */}
+                        {mode === 'inventory' && !selectedProduct && (
+                            <div className="p-6">
+                                <h3 className="text-lg font-bold text-slate-800 mb-4">Processed Products History</h3>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left text-sm text-slate-600">
+                                        <thead className="bg-slate-50 text-slate-900 font-semibold border-b border-slate-200">
+                                            <tr>
+                                                <th className="px-6 py-4">Product ID</th>
+                                                <th className="px-6 py-4">Product Name</th>
+                                                <th className="px-6 py-4">Batch ID</th>
+                                                <th className="px-6 py-4">Mfg Date</th>
+                                                <th className="px-6 py-4">Status</th>
+                                                <th className="px-6 py-4 text-right">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-100">
+                                            {MOCK_INVENTORY.map(item => (
+                                                <tr key={item.id} className="hover:bg-slate-50 transition">
+                                                    <td className="px-6 py-4 font-mono text-slate-900">{item.id}</td>
+                                                    <td className="px-6 py-4 font-medium">{item.name}</td>
+                                                    <td className="px-6 py-4">{item.batch}</td>
+                                                    <td className="px-6 py-4">{item.mfg}</td>
+                                                    <td className="px-6 py-4">
+                                                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${item.status === 'Ready' ? 'bg-green-100 text-green-700' :
+                                                                item.status === 'Dispatched' ? 'bg-blue-100 text-blue-700' :
+                                                                    'bg-yellow-100 text-yellow-700'
+                                                            }`}>
+                                                            {item.status}
+                                                        </span>
+                                                    </td>
+                                                    <td className="px-6 py-4 text-right">
+                                                        <button
+                                                            onClick={() => setSelectedProduct(item)}
+                                                            className="text-blue-600 hover:text-blue-800 font-medium text-xs flex items-center gap-1 ml-auto"
+                                                        >
+                                                            View & QR <Icon name="arrow-right" size={14} />
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* MODE: PRODUCT DETAILS & QR VIEW */}
+                        {mode === 'inventory' && selectedProduct && (
+                            <div className="p-8">
+                                <button
+                                    onClick={() => setSelectedProduct(null)}
+                                    className="mb-6 flex items-center gap-2 text-sm text-slate-500 hover:text-slate-800"
+                                >
+                                    <Icon name="arrow-left" size={16} /> Back to List
+                                </button>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                                    {/* Left: Product Details */}
+                                    <div className="space-y-6">
+                                        <div>
+                                            <h2 className="text-2xl font-bold text-slate-900">{selectedProduct.name}</h2>
+                                            <p className="text-slate-500 font-mono text-sm">{selectedProduct.id}</p>
+                                        </div>
+
+                                        <div className="bg-slate-50 rounded-xl p-6 border border-slate-200">
+                                            <h4 className="font-semibold text-slate-800 mb-4 flex items-center gap-2">
+                                                <Icon name="clipboard-check" size={18} /> Traceability & Quality
+                                            </h4>
+                                            <div className="grid grid-cols-2 gap-y-4 gap-x-8 text-sm">
+                                                <div>
+                                                    <p className="text-slate-500 mb-1">Source Batch</p>
+                                                    <p className="font-medium text-slate-900">{selectedProduct.batch}</p>
+                                                </div>
+                                                <div>
+                                                    <p className="text-slate-500 mb-1">Origin Tank</p>
+                                                    <p className="font-medium text-slate-900">{selectedProduct.source}</p>
+                                                </div>
+                                                <div>
+                                                    <p className="text-slate-500 mb-1">Quality Grade</p>
+                                                    <span className="px-2 py-0.5 bg-green-100 text-green-700 rounded text-xs font-bold">{selectedProduct.grade}</span>
+                                                </div>
+                                                <div>
+                                                    <p className="text-slate-500 mb-1">Quality Score</p>
+                                                    <p className="font-medium text-slate-900">{selectedProduct.quality}/100</p>
+                                                </div>
+                                                <div>
+                                                    <p className="text-slate-500 mb-1">Mfg Date</p>
+                                                    <p className="font-medium text-slate-900">{selectedProduct.mfg}</p>
+                                                </div>
+                                                <div>
+                                                    <p className="text-slate-500 mb-1">Expiry Date</p>
+                                                    <p className="font-medium text-slate-900">{selectedProduct.exp}</p>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Right: QR Code & Actions */}
+                                    <div className="flex flex-col items-center justify-center p-8 bg-white border border-slate-200 rounded-xl shadow-sm">
+                                        <div id="detail-qr-container" className="mb-4"></div>
+                                        <p className="text-sm font-mono text-slate-400 mb-6">{selectedProduct.id}</p>
+
+                                        <div className="flex gap-3 w-full max-w-xs">
+                                            <button
+                                                onClick={downloadQR}
+                                                className="flex-1 py-2.5 bg-slate-900 text-white text-sm rounded-lg hover:bg-slate-800 flex items-center justify-center gap-2 transition"
+                                            >
+                                                <Icon name="download" size={16} /> Download
+                                            </button>
+                                            <button className="flex-1 py-2.5 border border-slate-300 text-slate-700 text-sm rounded-lg hover:bg-slate-50 flex items-center justify-center gap-2 transition">
+                                                <Icon name="printer" size={16} /> Print
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                    </div>
+                </div>
+            );
+        };
+
+        const TraceabilityView = () => {
+            const [query, setQuery] = useState('');
+            const [tracedId, setTracedId] = useState(null);
+            const [loading, setLoading] = useState(false);
+            const [scanning, setScanning] = useState(false);
+            const scannerRef = useRef(null);
+
+            const handleTrace = () => {
+                if (!query) return;
+                setLoading(true);
+                setTracedId(null);
+
+                // Simulate API delay
+                setTimeout(() => {
+                    setTracedId(query);
+                    setLoading(false);
+                }, 800);
+            };
+
+            const handleScanToggle = () => {
+                if (scanning) {
+                    // Stop scanning
+                    if (scannerRef.current) {
+                        scannerRef.current.clear().then(() => {
+                            setScanning(false);
+                        }).catch(err => {
+                            console.error("Failed to clear scanner", err);
+                            setScanning(false);
+                        });
+                    } else {
+                        setScanning(false);
+                    }
+                } else {
+                    // Start scanning
+                    setScanning(true);
+                }
+            };
+
+            useEffect(() => {
+                if (scanning) {
+                    // Need a slight delay to ensure DOM element exists
+                    const timer = setTimeout(() => {
+                        const html5QrcodeScanner = new Html5QrcodeScanner(
+                            "reader",
+                            { fps: 10, qrbox: { width: 250, height: 250 } },
+                             /* verbose= */ false
+                        );
+                        scannerRef.current = html5QrcodeScanner;
+
+                        html5QrcodeScanner.render((decodedText, decodedResult) => {
+                            // Success callback
+                            console.log(`Code matched = ${decodedText}`, decodedResult);
+                            setQuery(decodedText);
+                            html5QrcodeScanner.clear();
+                            setScanning(false);
+                            // Trigger trace automatically if desired, or just fill input
+                        }, (errorMessage) => {
+                            // parse error, ignore it.
+                        });
+                    }, 100);
+                    return () => clearTimeout(timer);
+                } else {
+                    // Cleanup handled in toggle or component unmount
+                    return () => {
+                        if (scannerRef.current) {
+                            try {
+                                scannerRef.current.clear();
+                            } catch (e) {
+                                // ignore cleanup errors if already cleared
+                            }
+                        }
+                    };
+                }
+            }, [scanning]);
+
+            return (
+                <div className="space-y-6">
+                    <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                        <h2 className="text-xl font-bold text-slate-800 mb-4">End-to-End Traceability</h2>
+
+                        {scanning && (
+                            <div className="mb-6 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                                <div id="reader" className="w-full max-w-sm mx-auto"></div>
+                                <div className="text-center mt-4">
+                                    <button
+                                        onClick={handleScanToggle}
+                                        className="px-4 py-2 bg-red-100 text-red-700 rounded-lg text-sm font-medium hover:bg-red-200 transition"
+                                    >
+                                        Stop Scanning
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="flex flex-col md:flex-row gap-4">
+                            <div className="flex-1 relative">
+                                <Icon name="search" className="absolute left-3 top-3 text-slate-400" size={20} />
+                                <input
+                                    type="text"
+                                    value={query}
+                                    onChange={(e) => setQuery(e.target.value)}
+                                    placeholder="Enter Batch ID (e.g., PRD-28391)"
+                                    className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                />
+                            </div>
+
+                            {/* Separated Scan Button */}
+                            <button
+                                onClick={handleScanToggle}
+                                className="px-4 py-2.5 bg-slate-800 text-white rounded-lg hover:bg-slate-900 font-medium flex items-center gap-2 shadow-sm transition-all whitespace-nowrap"
+                                title="Use Camera"
+                            >
+                                <Icon name="qr-code" size={18} />
+                                {scanning ? 'Scanning...' : 'Scan QR'}
+                            </button>
+
+                            <button
+                                onClick={handleTrace}
+                                disabled={loading}
+                                className="px-6 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium disabled:opacity-50 shadow-sm transition-all active:scale-95 whitespace-nowrap"
+                            >
+                                {loading ? 'Tracing...' : 'Trace'}
+                            </button>
+                        </div>
+
+                        <div className="mt-4 flex items-center gap-3">
+                            <p className="text-xs text-slate-500 font-medium">Quick Actions:</p>
+                            <button onClick={() => { setQuery('PRD-8821'); handleTrace(); }} className="px-2 py-1 bg-slate-100 hover:bg-blue-50 text-xs text-slate-600 hover:text-blue-700 rounded border border-slate-200 transition">Sample 1</button>
+                            <button onClick={() => { setQuery('B-2023-884'); handleTrace(); }} className="px-2 py-1 bg-slate-100 hover:bg-blue-50 text-xs text-slate-600 hover:text-blue-700 rounded border border-slate-200 transition">Sample 2</button>
+                        </div>
+                    </div>
+
+                    {tracedId && (
+                        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm animate-fade-in">
+                            <h3 className="font-semibold text-slate-800 mb-6">Batch Journey: {tracedId}</h3>
+                            <div className="relative">
+                                <div className="absolute left-8 top-0 bottom-0 w-0.5 bg-slate-200"></div>
+
+                                {[
+                                    { title: 'Distribution', time: 'In Transit', desc: 'Dispatched to Pune Hub', status: 'current', icon: 'truck' },
+                                    { title: 'Quality Check Final', time: '10:00 AM, Today', desc: 'Passed (Score: 98/100)', status: 'done', icon: 'clipboard-check' },
+                                    { title: 'Processing', time: '08:30 AM, Today', desc: 'Pasteurization & Homogenization', status: 'done', icon: 'settings' },
+                                    { title: 'Cold Storage', time: '06:00 AM, Today', desc: 'Stored at 4.2°C for 6 hours', status: 'done', icon: 'thermometer' },
+                                    { title: 'Collection', time: '06:00 PM, Yesterday', desc: 'Collected from Farmer Group A (120L)', status: 'done', icon: 'milk' },
+                                ].map((item, idx) => (
+                                    <div key={idx} className="relative flex gap-6 mb-8 last:mb-0">
+                                        <div className={`w-16 h-16 rounded-full flex items-center justify-center border-4 z-10 ${item.status === 'current' ? 'bg-blue-600 border-blue-100 text-white shadow-lg' : 'bg-white border-slate-100 text-slate-400'
+                                            }`}>
+                                            <Icon name={item.icon} size={24} />
+                                        </div>
+                                        <div className="flex-1 pt-2">
+                                            <div className="flex justify-between items-start">
+                                                <h4 className={`font-bold ${item.status === 'current' ? 'text-blue-600' : 'text-slate-800'}`}>{item.title}</h4>
+                                                <span className="text-xs text-slate-500 bg-slate-100 px-2 py-1 rounded">{item.time}</span>
+                                            </div>
+                                            <p className="text-slate-600 text-sm mt-1">{item.desc}</p>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const ReportsView = () => {
+            const data = [
+                { id: 1, batch: 'B-2023-001', date: '2023-10-25', grade: 'A', fat: 4.5, result: 'Passed' },
+                { id: 2, batch: 'B-2023-002', date: '2023-10-25', grade: 'B', fat: 3.8, result: 'Passed' },
+                { id: 3, batch: 'B-2023-003', date: '2023-10-26', grade: 'C', fat: 3.1, result: 'Rejected' },
+                { id: 4, batch: 'B-2023-004', date: '2023-10-26', grade: 'A', fat: 4.6, result: 'Passed' },
+            ];
+
+            return (
+                <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div className="p-6 border-b border-slate-200 flex justify-between items-center">
+                        <div>
+                            <h2 className="text-xl font-bold text-slate-800">Compliance & Audit Reports</h2>
+                            <p className="text-sm text-slate-500">FSSAI Format • Daily Batch Logs</p>
+                        </div>
+                        <div className="flex gap-2">
+                            <button className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 text-sm flex items-center gap-2">
+                                <Icon name="download" size={16} /> Export CSV
+                            </button>
+                            <button className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 text-sm flex items-center gap-2">
+                                <Icon name="file-text" size={16} /> PDF
+                            </button>
+                        </div>
+                    </div>
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm text-slate-600">
+                            <thead className="bg-slate-50 text-slate-900 font-semibold border-b border-slate-200">
+                                <tr>
+                                    <th className="px-6 py-4">Batch ID</th>
+                                    <th className="px-6 py-4">Date</th>
+                                    <th className="px-6 py-4">Grade</th>
+                                    <th className="px-6 py-4">Fat %</th>
+                                    <th className="px-6 py-4">Status</th>
+                                    <th className="px-6 py-4 text-right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {data.map(row => (
+                                    <tr key={row.id} className="hover:bg-slate-50">
+                                        <td className="px-6 py-4 font-mono text-slate-900">{row.batch}</td>
+                                        <td className="px-6 py-4">{row.date}</td>
+                                        <td className="px-6 py-4"><span className="px-2 py-1 bg-slate-100 rounded text-xs font-bold">{row.grade}</span></td>
+                                        <td className="px-6 py-4">{row.fat}%</td>
+                                        <td className="px-6 py-4">
+                                            <span className={`px-2 py-1 rounded-full text-xs font-medium ${row.result === 'Passed' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+                                                }`}>
+                                                {row.result}
+                                            </span>
+                                        </td>
+                                        <td className="px-6 py-4 text-right">
+                                            <button className="text-blue-600 hover:text-blue-800 font-medium text-xs">View Details</button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div className="p-4 border-t border-slate-200 bg-slate-50 text-xs text-slate-500 flex justify-between">
+                        <span>Showing 4 of 128 entries</span>
+                        <div className="flex gap-2">
+                            <button className="px-2 py-1 border bg-white rounded">Prev</button>
+                            <button className="px-2 py-1 border bg-white rounded">Next</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- Main App Component ---
+
+        const App = () => {
+            const [activeTab, setActiveTab] = useState('dashboard');
+            const [role, setRole] = useState('admin');
+            const [tanks, setTanks] = useState(INITIAL_TANKS);
+            const [stockData, setStockData] = useState(INITIAL_STOCK);
+            const [distributors, setDistributors] = useState(INITIAL_DISTRIBUTORS);
+            const [orders, setOrders] = useState(INITIAL_ORDERS);
+
+            // Simulation Engine: Runs every 3 seconds
+            useEffect(() => {
+                const interval = setInterval(() => {
+                    setTanks(prevTanks => prevTanks.map(tank => {
+                        // Fluctuate temp slightly
+                        const tempChange = (Math.random() - 0.5) * 0.2;
+                        let newTemp = Math.max(0, tank.temp + tempChange);
+
+                        // Fluctuate pH slightly
+                        const phChange = (Math.random() - 0.5) * 0.05;
+                        let newPh = Math.max(0, Math.min(14, tank.ph + phChange));
+
+                        return {
+                            ...tank,
+                            temp: newTemp,
+                            ph: newPh,
+                            // If temp goes above 6, mark critical
+                            status: newTemp > 6 ? 'Critical' : 'Active'
+                        };
+                    }));
+                }, 3000);
+                return () => clearInterval(interval);
+            }, []);
+
+            const renderContent = () => {
+                switch (activeTab) {
+                    case 'dashboard':
+                        // Get alerts for dashboard
+                        const stockAlerts = stockData.filter(s => {
+                            const days = (new Date(s.exp) - new Date()) / (1000 * 60 * 60 * 24);
+                            return days < 3 || s.units < s.minStock;
+                        });
+
+                        return (
+                            <div className="space-y-6">
+                                {/* Alert Banner if stock issues exist */}
+                                {stockAlerts.length > 0 && (
+                                    <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-4 animate-fade-in">
+                                        <div className="p-2 bg-red-100 text-red-600 rounded-lg">
+                                            <Icon name="alert-triangle" size={20} />
+                                        </div>
+                                        <div>
+                                            <h4 className="font-bold text-red-800">Inventory Attention Required</h4>
+                                            <p className="text-sm text-red-600">
+                                                {stockAlerts.length} products have low stock or are expiring soon. Check Stock Management.
+                                            </p>
+                                        </div>
+                                        <button
+                                            onClick={() => setActiveTab('stock')}
+                                            className="ml-auto px-4 py-2 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700"
+                                        >
+                                            View Alerts
+                                        </button>
+                                    </div>
+                                )}
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                                    {[
+                                        { label: 'Total Volume', value: '14,200 L', change: '+12%', color: 'blue' },
+                                        { label: 'Avg Quality Score', value: '94.2', change: '+0.4%', color: 'green' },
+                                        { label: 'Spoilage Risks', value: '1', change: 'Critical', color: 'red' },
+                                        { label: 'Processing Yield', value: '98.5%', change: '+1.2%', color: 'indigo' },
+                                    ].map((stat, i) => (
+                                        <div key={i} className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition">
+                                            <p className="text-sm text-slate-500">{stat.label}</p>
+                                            <div className="flex justify-between items-end mt-2">
+                                                <h3 className="text-2xl font-bold text-slate-800">{stat.value}</h3>
+                                                <span className={`text-xs font-bold px-2 py-1 rounded-full bg-${stat.color}-50 text-${stat.color}-600`}>
+                                                    {stat.change}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                {/* Inventory Health Snapshot on Dashboard */}
+                                <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                                    <div className="xl:col-span-2">
+                                        <StorageView tanks={tanks} />
+                                    </div>
+                                    <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm h-full">
+                                        <h3 className="font-bold text-slate-800 mb-4">Inventory Health</h3>
+                                        <div className="space-y-4">
+                                            {stockData.slice(0, 3).map(item => {
+                                                const days = Math.ceil((new Date(item.exp) - new Date()) / (1000 * 60 * 60 * 24));
+                                                return (
+                                                    <div key={item.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                                                        <div>
+                                                            <p className="font-medium text-slate-800 text-sm">{item.product}</p>
+                                                            <p className="text-xs text-slate-500">{item.units} Units</p>
+                                                        </div>
+                                                        <span className={`text-xs font-bold px-2 py-1 rounded ${days < 3 ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'
+                                                            }`}>
+                                                            {days < 3 ? `${days} Days Left` : 'Healthy'}
+                                                        </span>
+                                                    </div>
+                                                )
+                                            })}
+                                            <button
+                                                onClick={() => setActiveTab('stock')}
+                                                className="w-full py-2 text-sm text-blue-600 hover:bg-blue-50 rounded-lg mt-2 font-medium"
+                                            >
+                                                View All Inventory
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    case 'sales':
+                        return (
+                            <SalesDistributionView
+                                stockData={stockData}
+                                setStockData={setStockData}
+                                orders={orders}
+                                setOrders={setOrders}
+                                distributors={distributors}
+                            />
+                        );
+                    case 'stock': return <StockManagementView stockData={stockData} />;
+                    case 'storage': return <StorageView tanks={tanks} />;
+                    case 'quality': return <QualityControl tanks={tanks} />;
+                    case 'processing': return <ProcessingView />;
+                    case 'traceability': return <TraceabilityView />;
+                    case 'reports': return <ReportsView />;
+                    default: return <div>Select a module</div>;
+                }
+            };
+
+            return (
+                <div className="flex bg-slate-50 min-h-screen font-sans text-slate-900">
+                    <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
+                    <div className="flex-1 ml-64">
+                        <Header role={role} setRole={setRole} />
+                        <main className="mt-16 p-8">
+                            <div className="max-w-7xl mx-auto animate-fade-in">
+                                {renderContent()}
+                            </div>
+                        </main>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+
+    <style>
+        .animate-fade-in {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+    </style>
+</body>
+
+</html>
